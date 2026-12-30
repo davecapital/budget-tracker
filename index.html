@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Budget Tracker app v6 (use with Apps Script v5) -->
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -49,6 +50,12 @@
     .check-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; background: #f1f5f9; padding: 10px; border-radius: 8px; }
     .check-row input[type="checkbox"] { width: 18px; height: 18px; margin: 0; }
     .check-row label { margin: 0; font-size: 13px; color: var(--text); cursor: pointer; }
+    .month-nav { display: flex; align-items: center; gap: 6px; }
+    .month-nav button { border: 1px solid #cbd5e1; background: #f8fafc; color: var(--text); border-radius: 8px; width: 36px; height: 36px; font-size: 18px; cursor: pointer; }
+    .month-nav input { width: auto; flex: 1; padding: 7px; font-size: 14px; }
+    .notice { background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; font-size: 13px; }
+    .hint { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+    .btn-danger-text { width: 100%; background: none; border: none; color: var(--red); font-size: 13px; font-weight: 600; padding: 12px 0 0; margin-top: 8px; cursor: pointer; }
   </style>
 </head>
 <body>
@@ -67,6 +74,10 @@
     <p style="font-size:13px;color:var(--muted)">Paste your Google Apps Script Web App URL once to sync both phones.</p>
     <input type="url" id="apiUrlInput" placeholder="https://script.google.com/macros/s/..." />
     <button class="btn" onclick="saveApiUrl()">Connect Backend</button>
+  </div>
+
+  <div id="versionNotice" class="card notice hidden">
+    Your Google Sheet is still running an older script, so some changes may not save. In Apps Script, paste the v5 script, then go to Deploy → Manage deployments → Edit → New version → Deploy.
   </div>
 
   <!-- TAB 1: LOG EXPENSE -->
@@ -122,7 +133,7 @@
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
         <h3 style="margin:0">Category Budgets</h3>
-        <input type="month" id="monthFilter" style="width:auto;padding:6px;font-size:13px" onchange="renderDashboard()" />
+        <input type="month" id="monthFilter" style="width:auto;padding:6px;font-size:13px" onchange="setMonth(this.value)" />
       </div>
       <div id="budgetList">Loading...</div>
     </div>
@@ -143,6 +154,11 @@
       <div style="display:flex;justify-content:space-between;align-items:center">
         <h3 style="margin:0">Transactions</h3>
         <button onclick="resetUrl()" style="border:none;background:none;color:var(--accent);font-size:12px;cursor:pointer">Change Sheet URL</button>
+      </div>
+      <div class="month-nav" style="margin-top:12px">
+        <button type="button" onclick="shiftMonth(-1)" aria-label="Previous month">‹</button>
+        <input type="month" id="historyMonth" aria-label="Month" onchange="setMonth(this.value)" />
+        <button type="button" onclick="shiftMonth(1)" aria-label="Next month">›</button>
       </div>
       <div id="txList" style="margin-top:10px">Loading...</div>
     </div>
@@ -180,6 +196,63 @@
       <button type="button" class="btn btn-secondary" style="margin-top:0" onclick="closeEditModal()">Cancel</button>
       <button type="button" class="btn" id="saveEditBtn" style="margin-top:0" onclick="saveEdit()">Save Changes</button>
     </div>
+  </div>
+</div>
+
+<!-- EDIT RECURRING MODAL -->
+<div id="recEditModal" class="modal-backdrop hidden">
+  <div class="modal-card">
+    <h3 style="margin:0 0 8px">Edit Recurring Item</h3>
+    <input type="hidden" id="recEditId" />
+
+    <label for="recEditFrom">Change applies from</label>
+    <input type="month" id="recEditFrom" />
+    <p class="hint">Earlier months keep the old details. To correct every month, choose the month it started.</p>
+
+    <label for="recEditAmount">Amount (₹ per month)</label>
+    <input type="number" id="recEditAmount" inputmode="decimal" />
+
+    <label for="recEditDay">Day of month</label>
+    <input type="number" id="recEditDay" inputmode="numeric" min="1" max="31" />
+
+    <label for="recEditUser">Logged By</label>
+    <select id="recEditUser">
+      <option value="Sagar">Sagar</option>
+      <option value="Mansi">Mansi</option>
+    </select>
+
+    <label for="recEditCategory">Broad Category</label>
+    <select id="recEditCategory" onchange="fillSubSelect('recEditSubCategory', this.value)"></select>
+
+    <label for="recEditSubCategory">Sub-Category</label>
+    <select id="recEditSubCategory"></select>
+
+    <label for="recEditEnd">Repeat Until (dd/mm/yy — leave blank for ongoing)</label>
+    <input type="text" id="recEditEnd" inputmode="numeric" placeholder="dd/mm/yy or leave blank" maxlength="8" />
+
+    <label for="recEditNotes">Notes</label>
+    <input type="text" id="recEditNotes" />
+
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button type="button" class="btn btn-secondary" style="margin-top:0" onclick="closeModal('recEditModal')">Cancel</button>
+      <button type="button" class="btn" id="recEditBtn" style="margin-top:0" onclick="saveRecurringEdit()">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- STOP RECURRING MODAL -->
+<div id="recStopModal" class="modal-backdrop hidden">
+  <div class="modal-card">
+    <h3 style="margin:0 0 8px">Stop <span id="recStopName"></span></h3>
+    <input type="hidden" id="recStopId" />
+    <label for="recStopMonth">Last month to count</label>
+    <input type="month" id="recStopMonth" />
+    <p class="hint">This month and everything before it stay in your totals. Later months drop it.</p>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button type="button" class="btn btn-secondary" style="margin-top:0" onclick="closeModal('recStopModal')">Cancel</button>
+      <button type="button" class="btn" id="recStopBtn" style="margin-top:0" onclick="saveRecurringStop()">Stop</button>
+    </div>
+    <button type="button" class="btn-danger-text" id="recDeleteBtn" onclick="deleteRecurring()">Added by mistake? Delete from all months</button>
   </div>
 </div>
 
@@ -263,11 +336,30 @@
   attachDateMask(document.getElementById("dateInput"));
   attachDateMask(document.getElementById("recurringEndInput"));
   attachDateMask(document.getElementById("editDate"));
+  attachDateMask(document.getElementById("recEditEnd"));
 
   const todayISO = getLocalISO();
   document.getElementById("dateInput").value = isoToDisplay(todayISO);
-  document.getElementById("monthFilter").value = todayISO.slice(0, 7);
+  let SELECTED_MONTH = todayISO.slice(0, 7);
+  document.getElementById("monthFilter").value = SELECTED_MONTH;
+  document.getElementById("historyMonth").value = SELECTED_MONTH;
   document.getElementById("curMonthLabel").innerText = `${todayISO.slice(5, 7)}/${todayISO.slice(2, 4)}`;
+
+  // Budgets and History share one selected month. The Log screen always shows the current month.
+  function setMonth(ym) {
+    if (/^\d{4}-\d{2}$/.test(ym)) SELECTED_MONTH = ym;
+    renderDashboard();
+  }
+
+  function shiftMonth(step) {
+    const [y, m] = SELECTED_MONTH.split("-").map(Number);
+    const d = new Date(y, m - 1 + step, 1);
+    setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+  }
+
+  function monthLabel(ym) {
+    return `${ym.slice(5, 7)}/${ym.slice(2, 4)}`;
+  }
 
   function toggleRecurringBox() {
     const checked = document.getElementById("recurringCheck").checked;
@@ -305,18 +397,43 @@
     if (tab !== "Log") renderDashboard();
   }
 
+  // Always returns { status: "success" } or { status: "error", message }. Never throws,
+  // so buttons cannot get stuck and an unclear reply is never shown as saved.
   async function postToSheet(payload) {
-    const res = await fetch(API_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(payload)
-    });
-    const text = await res.text();
+    if (!API_URL) return { status: "error", message: "Connect your Google Sheet first." };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
     try {
-      return JSON.parse(text);
-    } catch (e) {
-      return { status: "unknown", raw: text };
+      const res = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+      const result = JSON.parse(await res.text());
+      if (result && result.status === "success") return result;
+      const message = result && result.message;
+      return {
+        status: "error",
+        message: message === "Unknown action"
+          ? "Your Google Sheet is running an older script. Deploy the v5 Apps Script as a New version."
+          : message || "Google Sheets did not confirm the save."
+      };
+    } catch (err) {
+      return { status: "error", message: "No confirmation from Google Sheets. Check your internet and try again." };
+    } finally {
+      clearTimeout(timer);
     }
+  }
+
+  // Retrying the same entry reuses its ID, so the sheet can tell it is not a second expense.
+  let LAST_ATTEMPT = { key: "", id: "" };
+  function idForAttempt(payload, prefix) {
+    const key = JSON.stringify(payload);
+    if (LAST_ATTEMPT.key !== key) {
+      LAST_ATTEMPT = { key, id: `${prefix}${Date.now()}_${Math.floor(Math.random() * 100000)}` };
+    }
+    return LAST_ATTEMPT.id;
   }
 
   async function fetchData() {
@@ -340,10 +457,11 @@
         endDate: r.endDate ? normalizeDateStr(r.endDate) : ""
       }));
       APP_DATA = rawData;
+      document.getElementById("versionNotice").classList.toggle("hidden", Number(rawData.version) >= 5);
       populateCategories();
       renderDashboard();
     } catch (err) {
-      alert("Could not connect to Google Sheet. Check your Web App URL.");
+      alert("Could not load the latest data from your Google Sheet. Check your internet, then the Web App URL.");
     }
   }
 
@@ -366,10 +484,19 @@
     const cat = document.getElementById("categorySelect").value;
     const newSub = prompt(`Add new sub-category under "${cat}":`);
     if (!newSub || !newSub.trim()) return;
+    if (APP_DATA.subCategories.some(s => s.category === cat && s.subCategory === newSub.trim())) {
+      document.getElementById("subCategorySelect").value = newSub.trim();
+      return;
+    }
     APP_DATA.subCategories.push({ category: cat, subCategory: newSub.trim() });
     updateSubCategories();
     document.getElementById("subCategorySelect").value = newSub.trim();
-    await postToSheet({ action: "addSubCategory", category: cat, subCategory: newSub.trim() });
+    const result = await postToSheet({ action: "addSubCategory", category: cat, subCategory: newSub.trim() });
+    if (result.status !== "success") {
+      APP_DATA.subCategories = APP_DATA.subCategories.filter(s => !(s.category === cat && s.subCategory === newSub.trim()));
+      updateSubCategories();
+      alert("Sub-category not saved: " + result.message);
+    }
   }
 
   async function submitExpense() {
@@ -389,42 +516,27 @@
     if (isRecurring && endDisplay) {
       endISO = displayToISO(endDisplay);
       if (!endISO) return alert("Enter a valid Repeat Until date in dd/mm/yy format, or leave it blank");
+      if (endISO < isoDate) return alert("Repeat Until cannot be before the start date");
     }
 
     const btn = document.getElementById("submitBtn");
     btn.disabled = true;
     btn.innerText = "Saving...";
 
-    let result;
-    if (isRecurring) {
-      result = await postToSheet({
-        action: "addRecurring",
-        startDate: isoDate,
-        endDate: endISO,
-        user: CURRENT_USER,
-        category,
-        subCategory,
-        amount,
-        notes
-      });
-    } else {
-      result = await postToSheet({
-        action: "addExpense",
-        date: isoDate,
-        user: CURRENT_USER,
-        category,
-        subCategory,
-        amount,
-        notes
-      });
-    }
+    const payload = isRecurring
+      ? { action: "addRecurring", startDate: isoDate, endDate: endISO, user: CURRENT_USER, category, subCategory, amount, notes }
+      : { action: "addExpense", date: isoDate, user: CURRENT_USER, category, subCategory, amount, notes };
+    payload.id = idForAttempt(payload, isRecurring ? "REC_" : "");
+    const result = await postToSheet(payload);
 
     btn.disabled = false;
     btn.innerText = "Save Expense";
 
-    if (result && result.status === "error") {
-      return alert("Error saving: " + result.message);
+    if (result.status !== "success") {
+      return alert("Not saved: " + result.message);
     }
+    LAST_ATTEMPT = { key: "", id: "" };
+    SELECTED_MONTH = isoDate.slice(0, 7);
 
     document.getElementById("amountInput").value = "";
     document.getElementById("notesInput").value = "";
@@ -435,7 +547,7 @@
     document.getElementById("statusMsg").innerText = isRecurring
       ? `Set ₹${amount}/mo recurring for ${subCategory} starting ${isoToDisplay(isoDate)}!`
       : `Saved ₹${amount} under ${subCategory} (${isoToDisplay(isoDate)})!`;
-    setTimeout(() => document.getElementById("statusMsg").innerText = "", 3000);
+    setTimeout(() => document.getElementById("statusMsg").innerText = "", 5000);
     await fetchData();
   }
 
@@ -503,13 +615,21 @@
   }
 
   function updateEditSubCategories(selectedSub) {
-    const cat = document.getElementById("editCategory").value;
-    const subs = APP_DATA.subCategories.filter(s => s.category === cat);
-    const editSub = document.getElementById("editSubCategory");
-    editSub.innerHTML = subs.map(s => `<option value="${s.subCategory}">${s.subCategory}</option>`).join("");
-    if (selectedSub && subs.some(s => s.subCategory === selectedSub)) {
-      editSub.value = selectedSub;
-    }
+    fillSubSelect("editSubCategory", document.getElementById("editCategory").value, selectedSub);
+  }
+
+  // Lists a category's sub-categories. If the saved one is no longer in the sheet's list,
+  // it is still offered, so saving an edit does not silently change it.
+  function fillSubSelect(selectId, category, selectedSub) {
+    const names = APP_DATA.subCategories.filter(s => s.category === category).map(s => s.subCategory);
+    if (selectedSub && !names.includes(selectedSub)) names.unshift(selectedSub);
+    const select = document.getElementById(selectId);
+    select.innerHTML = names.map(n => `<option value="${n}">${n}</option>`).join("");
+    if (selectedSub) select.value = selectedSub;
+  }
+
+  function closeModal(id) {
+    document.getElementById(id).classList.add("hidden");
   }
 
   function closeEditModal() {
@@ -547,11 +667,12 @@
     btn.disabled = false;
     btn.innerText = "Save Changes";
 
-    if (result && result.status === "error") {
-      alert("Could not update: " + result.message);
+    if (result.status !== "success") {
+      alert("Not updated: " + result.message);
       return;
     }
 
+    SELECTED_MONTH = isoDate.slice(0, 7);
     closeEditModal();
     await fetchData();
   }
@@ -559,27 +680,118 @@
   async function deleteTx(id) {
     if (!confirm("Delete this transaction permanently?")) return;
     const result = await postToSheet({ action: "deleteExpense", id });
-    if (result && result.status === "error") {
+    if (result.status !== "success") {
       alert("Could not delete: " + result.message);
       return;
     }
     await fetchData();
   }
 
-  async function deleteRecurring(id) {
-    if (!confirm("Stop and remove this recurring expense across all months?")) return;
-    const result = await postToSheet({ action: "deleteRecurring", id });
-    if (result && result.status === "error") {
-      alert("Could not remove recurring item: " + result.message);
-      return;
-    }
+  function findRecurring(id) {
+    return APP_DATA.recurring.find(r => r.id === String(id));
+  }
+
+  function openRecurringEdit(id) {
+    const r = findRecurring(id);
+    if (!r) return alert("Recurring item not found. Please refresh.");
+    const startYM = r.startDate.slice(0, 7);
+    const nowYM = getLocalISO().slice(0, 7);
+    const ended = r.endDate && r.endDate.slice(0, 7) < nowYM;
+    const from = document.getElementById("recEditFrom");
+    from.min = startYM;
+    from.value = ended || startYM > nowYM ? startYM : nowYM;
+
+    document.getElementById("recEditId").value = r.id;
+    document.getElementById("recEditAmount").value = r.amount;
+    document.getElementById("recEditDay").value = r.dayOfMonth || 1;
+    document.getElementById("recEditUser").value = r.user || "Sagar";
+    document.getElementById("recEditEnd").value = isoToDisplay(r.endDate);
+    document.getElementById("recEditNotes").value = r.notes || "";
+    const cat = document.getElementById("recEditCategory");
+    cat.innerHTML = APP_DATA.budgets.map(b => `<option value="${b.category}">${b.category}</option>`).join("");
+    cat.value = r.category;
+    fillSubSelect("recEditSubCategory", r.category, r.subCategory);
+    document.getElementById("recEditModal").classList.remove("hidden");
+  }
+
+  async function saveRecurringEdit() {
+    const r = findRecurring(document.getElementById("recEditId").value);
+    const fromMonth = document.getElementById("recEditFrom").value;
+    const amount = document.getElementById("recEditAmount").value;
+    const dayOfMonth = Number(document.getElementById("recEditDay").value);
+    const endDisplay = document.getElementById("recEditEnd").value.trim();
+    const endDate = endDisplay ? displayToISO(endDisplay) : "";
+
+    if (!/^\d{4}-\d{2}$/.test(fromMonth)) return alert("Choose the month the change applies from");
+    if (fromMonth < r.startDate.slice(0, 7)) return alert("This item only started in " + monthLabel(r.startDate));
+    if (!amount || Number(amount) <= 0) return alert("Enter a valid amount");
+    if (!Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) return alert("Day of month must be 1 to 31");
+    if (endDate === null) return alert("Enter a valid Repeat Until date in dd/mm/yy format, or leave it blank");
+    if (endDate && endDate.slice(0, 7) < fromMonth) return alert("Repeat Until cannot be before the month the change applies from");
+
+    const payload = {
+      action: "editRecurring",
+      id: r.id,
+      fromMonth,
+      amount,
+      dayOfMonth,
+      endDate,
+      user: document.getElementById("recEditUser").value,
+      category: document.getElementById("recEditCategory").value,
+      subCategory: document.getElementById("recEditSubCategory").value,
+      notes: document.getElementById("recEditNotes").value
+    };
+    payload.newId = idForAttempt(payload, "REC_");
+    await runRecurringAction("recEditBtn", "Saving...", payload, "recEditModal");
+  }
+
+  function openRecurringStop(id) {
+    const r = findRecurring(id);
+    if (!r) return alert("Recurring item not found. Please refresh.");
+    const startYM = r.startDate.slice(0, 7);
+    const nowYM = getLocalISO().slice(0, 7);
+    const month = document.getElementById("recStopMonth");
+    month.min = startYM;
+    month.value = r.endDate ? r.endDate.slice(0, 7) : (startYM > nowYM ? startYM : nowYM);
+    document.getElementById("recStopId").value = r.id;
+    document.getElementById("recStopName").textContent = r.subCategory;
+    document.getElementById("recStopModal").classList.remove("hidden");
+  }
+
+  async function saveRecurringStop() {
+    const r = findRecurring(document.getElementById("recStopId").value);
+    const lastMonth = document.getElementById("recStopMonth").value;
+    if (!/^\d{4}-\d{2}$/.test(lastMonth)) return alert("Choose the last month to count");
+    if (lastMonth < r.startDate.slice(0, 7)) return alert("This item only started in " + monthLabel(r.startDate));
+    await runRecurringAction("recStopBtn", "Stopping...", { action: "stopRecurring", id: r.id, lastMonth }, "recStopModal");
+  }
+
+  async function deleteRecurring() {
+    if (!confirm("Delete this item from every month, including past months? Your past totals will change.")) return;
+    await runRecurringAction("recDeleteBtn", "Deleting...", { action: "deleteRecurring", id: document.getElementById("recStopId").value }, "recStopModal");
+  }
+
+  async function runRecurringAction(btnId, busyText, payload, modalId) {
+    const btn = document.getElementById(btnId);
+    const label = btn.innerText;
+    btn.disabled = true;
+    btn.innerText = busyText;
+    const result = await postToSheet(payload);
+    btn.disabled = false;
+    btn.innerText = label;
+    if (result.status !== "success") return alert("Not saved: " + result.message);
+    LAST_ATTEMPT = { key: "", id: "" };
+    closeModal(modalId);
     await fetchData();
   }
 
   function renderDashboard() {
-    const selMonth = document.getElementById("monthFilter").value || getLocalISO().slice(0, 7);
+    const selMonth = SELECTED_MONTH;
+    const thisMonth = getLocalISO().slice(0, 7);
+    document.getElementById("monthFilter").value = selMonth;
+    document.getElementById("historyMonth").value = selMonth;
     const selYear = selMonth.slice(0, 4);
-    document.getElementById("curMonthLabel").innerText = `${selMonth.slice(5, 7)}/${selMonth.slice(2, 4)}`;
+    document.getElementById("curMonthLabel").innerText = monthLabel(thisMonth);
 
     let monthlyBudgetTotal = 0;
     APP_DATA.budgets.forEach(b => {
@@ -593,7 +805,7 @@
     const yearCombined = getCombinedExpensesForYear(selYear);
 
     let monthlyTotal = 0;
-    monthCombined.forEach(e => {
+    getCombinedExpensesForMonth(thisMonth).forEach(e => {
       if (e.category !== "School / Education") monthlyTotal += e.amount;
     });
     document.getElementById("totalSpentVal").innerText = "₹" + monthlyTotal.toLocaleString("en-IN");
@@ -622,19 +834,23 @@
     document.getElementById("budgetList").innerHTML = budgetHtml;
 
     const recList = APP_DATA.recurring || [];
-    document.getElementById("recurringList").innerHTML = recList.map(r => `
+    document.getElementById("recurringList").innerHTML = recList.map(r => {
+      const ended = r.endDate && r.endDate.slice(0, 7) < thisMonth;
+      return `
       <div class="tx-item">
         <div>
-          <strong>${r.subCategory}</strong> <span class="badge">${r.user}</span> <span class="badge rec">Monthly</span>
+          <strong>${r.subCategory}</strong> <span class="badge">${r.user}</span> <span class="badge ${ended ? "" : "rec"}">${ended ? "Ended" : "Monthly"}</span>
           <div style="font-size:11px;color:var(--muted)">${r.category} • From ${isoToDisplay(r.startDate)} ${r.endDate ? "to " + isoToDisplay(r.endDate) : "(Ongoing)"} ${r.notes ? "• " + r.notes : ""}</div>
         </div>
         <div style="text-align:right">
           <div style="font-weight:700">₹${r.amount.toLocaleString("en-IN")}/mo</div>
           <div class="tx-actions">
-            <button type="button" class="mini-btn del" onclick="deleteRecurring('${r.id}')">Stop</button>
+            <button type="button" class="mini-btn" onclick="openRecurringEdit('${r.id}')">Edit</button>
+            <button type="button" class="mini-btn del" onclick="openRecurringStop('${r.id}')">${r.endDate ? "Change end" : "Stop"}</button>
           </div>
         </div>
-      </div>`).join("") || "<p style='font-size:13px;color:var(--muted)'>No recurring expenses set. Check 'Repeat monthly' when logging Insurance, WiFi, or Phone Recharge.</p>";
+      </div>`;
+    }).join("") || "<p style='font-size:13px;color:var(--muted)'>No recurring expenses set. Check 'Repeat monthly' when logging Insurance, WiFi, or Phone Recharge.</p>";
 
     const combinedHistory = [...monthCombined].sort((a, b) => b.date.localeCompare(a.date));
     document.getElementById("txList").innerHTML = combinedHistory.map(e => `
